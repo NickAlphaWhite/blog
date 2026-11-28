@@ -5,7 +5,6 @@
     "ca": "ca-en",
     "sg-cn": "sg-zh",
     "pr": "us",
-    "mo": "hk",
     "jp": "us",
     "kr": "us",
     "th": "sg-en",
@@ -53,6 +52,11 @@
         {
           "code": "hk",
           "name": "香港",
+          "lang": "zh-yue"
+        },
+        {
+          "code": "mo",
+          "name": "澳門",
           "lang": "zh-yue"
         },
         {

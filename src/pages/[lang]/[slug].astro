@@ -4,7 +4,7 @@ import Layout from "../../components/Layout.astro";
 import Nav from "../../components/Nav.astro";
 import Footer from "../../components/Footer.astro";
 import Search from "../../components/Search.astro";
-import { allRegions, regionMap, getCatsConfig, getSlug, postSlug, catLabel as _catLabel, buildDdObj, buildSearchPosts } from "../../lib/utils";
+import { allRegions, regionMap, htmlLangFor, postExcerpt, estimateReadingMinutes, formatAppleDate, getCatsConfig, getSlug, postSlug, catLabel as _catLabel, buildDdObj, buildSearchPosts } from "../../lib/utils";
 
 export async function getStaticPaths() {
   const posts = await getCollection("posts", ({ data }) => !data.draft);
@@ -20,86 +20,161 @@ export async function getStaticPaths() {
 
 const { lang, slug } = Astro.params;
 const langCode = regionMap[lang] || "zh";
+const htmlLang = htmlLangFor(lang, langCode);
 const catsConfig = await getCatsConfig();
 const catLabel = (key: string) => _catLabel(key, langCode, catsConfig);
 const posts = await getCollection("posts", ({ data }) => !data.draft);
-const regionPosts = posts.filter(p => p.id.startsWith(lang + '/'));
+const regionPosts = posts
+  .filter(p => p.id.startsWith(lang + '/'))
+  .sort((a, b) => b.data.date.valueOf() - a.data.date.valueOf());
 const post = regionPosts.find(p => postSlug(p.id, p.data) === slug);
 
 if (!post) return Astro.redirect("/");
 
-const { title, titleZh, subtitle, date, image, category } = post.data;
-const { Content } = await post.render();
+const { title, subtitle, date, image, category } = post.data;
+const { Content, headings } = await post.render();
+const tocHeadings = headings.filter(h => h.depth === 2 || h.depth === 3);
+const showToc = tocHeadings.length >= 3;
+const readMins = estimateReadingMinutes(post.body);
 
-const related = regionPosts.filter(p => p.data.category === category && p.id !== post.id).slice(0, 4);
+const readTimeLabel =
+  langCode === "zh" ? `约 ${readMins} 分钟阅读` :
+  langCode === "zh-tw" || langCode === "zh-yue" ? `約 ${readMins} 分鐘閱讀` :
+  langCode === "fr" ? `${readMins} min de lecture` :
+  `${readMins} min read`;
+
+const tocTitle =
+  langCode === "zh" ? "本文目录" :
+  langCode === "zh-tw" || langCode === "zh-yue" ? "本文目錄" :
+  langCode === "fr" ? "Sommaire" :
+  "On this page";
+
+const viewAllLabel =
+  langCode === "zh" ? "查看全部" :
+  langCode === "zh-tw" || langCode === "zh-yue" ? "查看全部" :
+  langCode === "fr" ? "Voir tout" :
+  "View all";
+
+const related = regionPosts.filter(p => p.data.category === category && p.id !== post.id).slice(0, 6);
 const categories = Object.keys(catsConfig).filter(key => regionPosts.some(p => p.data.category === key));
 const byCategory = (cat: string) => regionPosts.filter(p => p.data.category === cat);
 const ddObj = buildDdObj(categories, catsConfig, langCode, lang, byCategory);
 const searchPosts = buildSearchPosts(regionPosts, lang, catsConfig, langCode);
+const description = postExcerpt(subtitle, post.body, 160);
 ---
 
-<Layout title={title} description={post.body?.slice(0, 200)}>
+<Layout title={`${title} — NAW Journal`} description={description} htmlLang={htmlLang}>
   <Nav {lang} {categories} {catLabel} {ddObj} activeCat={category} />
 
   <Search searchPosts={searchPosts} />
 
-  <article class="article">
-    <a href={`/${lang}/`} class="article-back">
-      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><polyline points="15 18 9 12 15 6"/></svg>
-      {({zh:'返回首页','zh-tw':'返回首頁','zh-yue':'返去首頁',en:'Back to Home',ja:'ホームに戻る',ko:'홈으로',fr:'Retour',de:'Zurück'})[langCode] || 'Back to Home'}
-    </a>
+  <div class="reading-progress" aria-hidden="true">
+    <div class="reading-progress-bar" id="readingProgressBar"></div>
+  </div>
 
-    <header class="article-header">
-      <p class="article-cat">{catLabel(category)}</p>
-      <h1 class="article-title">{title}</h1>
-      {subtitle && <p style="font-size:1.2rem;color:var(--txt2);margin-top:-8px;margin-bottom:12px">{subtitle}</p>}
-      <div class="article-meta">
-        <time datetime={date.toISOString()}>{date.toISOString().split("T")[0]}</time>
-        <span>{catLabel(category)}</span>
-      </div>
-    </header>
+  <main>
+    <article class="article-shell">
+      <header class="article-header">
+        <a href={`/${lang}/`} class="article-back">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="15 18 9 12 15 6"/></svg>
+          {({zh:'返回首页','zh-tw':'返回首頁','zh-yue':'返去首頁',en:'Back to Home',ja:'ホームに戻る',ko:'홈으로',fr:'Retour',de:'Zurück'})[langCode] || 'Back to Home'}
+        </a>
+        <p class="article-cat">
+          <a href={`/${lang}/category/${encodeURIComponent(category)}`} style="color:inherit">{catLabel(category)}</a>
+        </p>
+        <h1 class="article-title">{title}</h1>
+        {subtitle && <p class="article-subtitle">{subtitle}</p>}
+        <div class="article-meta">
+          <time datetime={date.toISOString()}>{formatAppleDate(date, langCode, lang)}</time>
+          <span class="article-meta-dot" aria-hidden="true">·</span>
+          <span>{readTimeLabel}</span>
+        </div>
+      </header>
 
-    {image && (
-      <div class="article-image">
-        <img src={image} alt={title} />
-      </div>
-    )}
+      {image && (
+        <div class="article-image">
+          <img src={image} alt={title} loading="eager" />
+        </div>
+      )}
 
-    <div class="article-body">
-      <Content />
-    </div>
+      <div class={`article-layout${showToc ? " has-toc" : ""}`}>
+        <div>
+          {showToc && (
+            <details class="article-toc-mobile">
+              <summary>
+                <span>{tocTitle}</span>
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="6 9 12 15 18 9"/></svg>
+              </summary>
+              <nav aria-label={tocTitle}>
+                {tocHeadings.map(h => (
+                  <a href={`#${h.slug}`} class={`article-toc-link depth-${h.depth}`}>{h.text}</a>
+                ))}
+              </nav>
+            </details>
+          )}
 
-    <div class="comments-area" id="waline" data-comment-path={`/${lang}/${getSlug(post.id)}/`}></div>
-  </article>
-
-  {related.length > 0 && (
-    <section class="section-wrap">
-      <h2 class="section-title" style="margin-bottom:20px;padding:0 48px">{({zh:'更多','zh-tw':'更多','zh-yue':'更多',en:'More in ',ja:'もっと見る: ',ko:'더 보기: '})[langCode] || 'More in '}{catLabel(category)}</h2>
-      <div class="scroll-wrap">
-        <div class="scroll-outer">
-          <div class="scroll-container" id="scroll-related">
-            <div class="scroll-row" id="row-related">
-              {related.map(p => (
-                <a href={`/${lang}/${postSlug(p.id, p.data)}`} class="card">
-                  <div class="card-img">
-                    {p.data.image ? <img src={p.data.image} alt={p.data.title} loading="lazy" /> : <div style="width:100%;height:100%;background:var(--bg3)"></div>}
-                  </div>
-                  <div class="card-body">
-                    <span class="card-tag">{catLabel(p.data.category)}</span>
-                    <h3 class="card-title">{p.data.title}</h3>
-                    {p.data.subtitle && <p class="card-desc">{p.data.subtitle}</p>}
-                  </div>
-                  <div class="card-foot">{p.data.date.toISOString().split("T")[0]}</div>
-                </a>
-              ))}
-            </div>
+          <div class="article-body">
+            <Content />
           </div>
         </div>
-        <button class="scroll-arrow arr-left" id="arrow-rel-l" onclick="scrollRow('row-related',-1)" title="Scroll left"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="15 18 9 12 15 6"/></svg></button>
-        <button class="scroll-arrow arr-right" id="arrow-rel-r" onclick="scrollRow('row-related',1)" title="Scroll right"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polyline points="9 18 15 12 9 6"/></svg></button>
+
+        {showToc && (
+          <aside class="article-toc-aside" aria-label={tocTitle}>
+            <p class="article-toc-label">{tocTitle}</p>
+            <nav class="article-toc-list">
+              {tocHeadings.map(h => (
+                <a href={`#${h.slug}`} class={`article-toc-link depth-${h.depth}`}>{h.text}</a>
+              ))}
+            </nav>
+          </aside>
+        )}
       </div>
-    </section>
-  )}
+
+      <div class="comments-area" id="waline" data-comment-path={`/${lang}/${getSlug(post.id)}/`}></div>
+    </article>
+
+    {related.length > 0 && (
+      <section class="store-shelf" style="padding-bottom:64px">
+        <div class="store-shelf-head">
+          <h2 class="store-shelf-title">
+            {({zh:`更多${catLabel(category)}。`,'zh-tw':`更多${catLabel(category)}。`,'zh-yue':`更多${catLabel(category)}。`,en:`More in ${catLabel(category)}.`,fr:`Plus dans ${catLabel(category)}.`})[langCode] || `More in ${catLabel(category)}.`}
+            <span> {({zh:'继续阅读同专栏文章。','zh-tw':'繼續閱讀同專欄文章。','zh-yue':'繼續閱讀同專欄文章。',en:'Continue exploring this collection.',fr:'Continuer dans cette rubrique.'})[langCode] || 'Continue exploring this collection.'}</span>
+          </h2>
+          <a href={`/${lang}/category/${encodeURIComponent(category)}`} class="store-shelf-more">{viewAllLabel} &rsaquo;</a>
+        </div>
+        <div class="store-scroller" id="shelf-related">
+          {related.map(p => {
+            const sub = p.data.subtitle?.trim() || "";
+            return (
+              <a href={`/${lang}/${postSlug(p.id, p.data)}/`} class="store-card">
+                {p.data.image && <img src={p.data.image} alt={p.data.title} loading="lazy" />}
+                <div class="store-card-scrim"></div>
+                <div class="store-card-top">
+                  <span class="store-card-eyebrow">{catLabel(p.data.category)}</span>
+                  <h3 class="store-card-title">{p.data.title}</h3>
+                  {sub && <p class="store-card-sub">{sub}</p>}
+                </div>
+                <div class="store-card-bottom">
+                  <time class="store-card-date" datetime={p.data.date.toISOString()}>{formatAppleDate(p.data.date, langCode, lang)}</time>
+                  <span class="store-card-plus" aria-hidden="true">
+                    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                  </span>
+                </div>
+              </a>
+            );
+          })}
+        </div>
+        <div class="store-paddles">
+          <button type="button" class="store-paddle" data-shelf-prev="shelf-related" onclick="shelfScroll('shelf-related', -1)" aria-label="Previous" disabled>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="15 18 9 12 15 6"/></svg>
+          </button>
+          <button type="button" class="store-paddle" data-shelf-next="shelf-related" onclick="shelfScroll('shelf-related', 1)" aria-label="Next">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+          </button>
+        </div>
+      </section>
+    )}
+  </main>
 
   <Footer />
 </Layout>

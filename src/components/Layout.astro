@@ -137,14 +137,78 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
     </button>
 
     <script>
-      // BTT — moves up near footer to avoid covering region label
-      var btt = document.getElementById("btt");
-      window.addEventListener("scroll", function () {
+      // BTT — dynamically queries #btt so it survives Astro ViewTransitions and never covers footer
+      function updateBtt() {
+        var btt = document.getElementById("btt");
         if (!btt) return;
         btt.classList.toggle("visible", window.scrollY > 500);
+        var footer = document.querySelector(".footer");
+        var footerHeight = footer ? footer.offsetHeight : 72;
         var distToBottom = document.documentElement.scrollHeight - window.scrollY - window.innerHeight;
-        btt.style.bottom = distToBottom < 64 ? (64 - distToBottom + 24) + "px" : "24px";
-      });
+        var clearance = footerHeight + 16;
+        btt.style.bottom = distToBottom < clearance ? (clearance - distToBottom + 20) + "px" : "24px";
+      }
+      window.addEventListener("scroll", updateBtt, { passive: true });
+      window.addEventListener("resize", updateBtt, { passive: true });
+      document.addEventListener("astro:after-swap", updateBtt);
+
+      // Graceful fallback for broken remote images (no broken icon / dead box)
+      function attachImageFallbacks() {
+        document.querySelectorAll("img").forEach(function (img) {
+          if (img.dataset.fbBound) return;
+          img.dataset.fbBound = "1";
+          function markBroken() {
+            img.classList.add("img-broken");
+            if (img.parentElement) img.parentElement.classList.add("img-has-fallback");
+          }
+          img.addEventListener("error", markBroken);
+          if (img.complete && img.naturalWidth === 0 && img.getAttribute("src")) {
+            markBroken();
+          }
+        });
+      }
+      attachImageFallbacks();
+      document.addEventListener("astro:after-swap", attachImageFallbacks);
+
+      // Reading progress bar + TOC active heading highlight (article pages)
+      function initReadingAid() {
+        var bar = document.getElementById("readingProgressBar");
+        var tocLinks = Array.from(document.querySelectorAll(".article-toc-aside .article-toc-link"));
+        var targets = tocLinks
+          .map(function (a) {
+            var id = (a.getAttribute("href") || "").replace(/^#/, "");
+            return { link: a, el: id ? document.getElementById(id) : null };
+          })
+          .filter(function (x) { return x.el; });
+
+        function onScroll() {
+          if (bar) {
+            var docH = document.documentElement.scrollHeight - window.innerHeight;
+            var pct = docH > 0 ? Math.min(100, Math.max(0, (window.scrollY / docH) * 100)) : 0;
+            bar.style.width = pct.toFixed(2) + "%";
+          }
+          if (targets.length) {
+            var active = targets[0];
+            var offset = window.scrollY + 120;
+            for (var i = 0; i < targets.length; i++) {
+              if (targets[i].el.offsetTop <= offset) active = targets[i];
+            }
+            targets.forEach(function (t) {
+              t.link.classList.toggle("active", t === active);
+            });
+          }
+        }
+        if (window.__readingScrollHandler) {
+          window.removeEventListener("scroll", window.__readingScrollHandler);
+        }
+        if (bar || targets.length) {
+          window.__readingScrollHandler = onScroll;
+          window.addEventListener("scroll", onScroll, { passive: true });
+          onScroll();
+        }
+      }
+      initReadingAid();
+      document.addEventListener("astro:after-swap", initReadingAid);
 
       // Theme toggle
       window.toggleTheme = function () {
@@ -315,7 +379,43 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
         setTimeout(checkFilmArrows, 200); setTimeout(checkFilmArrows, 600);
         document.querySelectorAll(".scroll-outer").forEach(function (r) { r.addEventListener("scroll", checkArrows); });
         document.querySelectorAll(".film-outer").forEach(function (r) { r.addEventListener("scroll", checkFilmArrows); });
+        initStoreShelves();
       });
+
+      // Apple Store Horizontal Shelf & Ribbon Paddles
+      window.shelfScroll = function (id, dir) {
+        var scroller = document.getElementById(id);
+        if (!scroller) return;
+        var card = scroller.querySelector(".store-card");
+        var step = card ? (card.offsetWidth + 20) : Math.max(320, Math.round(scroller.clientWidth * 0.65));
+        scroller.scrollBy({ left: step * dir, behavior: "smooth" });
+      };
+      function updateStoreShelf(scroller) {
+        var id = scroller.id;
+        if (!id) return;
+        var max = scroller.scrollWidth - scroller.clientWidth;
+        document.querySelectorAll('[data-shelf-prev="' + id + '"]').forEach(function (prev) {
+          prev.disabled = scroller.scrollLeft <= 6;
+          prev.classList.toggle("is-hidden", scroller.scrollLeft <= 6);
+        });
+        document.querySelectorAll('[data-shelf-next="' + id + '"]').forEach(function (next) {
+          var end = max <= 6 || scroller.scrollLeft >= max - 6;
+          next.disabled = end;
+          next.classList.toggle("is-hidden", end);
+        });
+      }
+      function initStoreShelves() {
+        document.querySelectorAll(".store-scroller, .ap-ribbon").forEach(function (s) {
+          if (!s.dataset.shelfBound) {
+            s.dataset.shelfBound = "1";
+            s.addEventListener("scroll", function () { updateStoreShelf(s); }, { passive: true });
+          }
+          updateStoreShelf(s);
+        });
+      }
+      window.addEventListener("load", function () { setTimeout(initStoreShelves, 120); });
+      window.addEventListener("resize", initStoreShelves, { passive: true });
+      initStoreShelves();
 
       // Nav dropdown — uses delegation so it survives view transitions
       (function () {
@@ -328,29 +428,32 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
 
         function getData(){return window.__DD||{}}
         var ddText = {
-          zh:{explore:'探索 ',all:'全部 ',recent:'最近更新',more:'更多',allArticles:'全部文章',popular:'热门',subscribe:'订阅',soon:'即将上线'},
-          'zh-tw':{explore:'探索 ',all:'所有 ',recent:'最近更新',more:'更多',allArticles:'所有文章',popular:'熱門',subscribe:'訂閱',soon:'即將上線'},
-          'zh-yue':{explore:'發掘 ',all:'全部 ',recent:'最新更新',more:'更多',allArticles:'全部文章',popular:'熱門',subscribe:'訂閱',soon:'快將推出'},
-          en:{explore:'Explore ',all:'All ',recent:'Recent',more:'More from ',allArticles:'All articles',popular:'Most popular',subscribe:'Subscribe',soon:'Coming soon'},
-          ja:{explore:' ',all:'すべての ',recent:'最近',more:'もっと見る ',allArticles:'すべての記事',popular:'人気',subscribe:'購読',soon:'近日公開'},
-          ko:{explore:' ',all:'모든 ',recent:'최근',more:'더 보기 ',allArticles:'모든 글',popular:'인기',subscribe:'구독',soon:'곧 공개'},
-          fr:{explore:'Explorer ',all:'Tout ',recent:'Récent',more:'Plus de ',allArticles:'Tous les articles',popular:'Populaire',subscribe:'Sabonner',soon:'Prochainement'},
-          de:{explore:'Entdecken ',all:'Alle ',recent:'Neueste',more:'Mehr von ',allArticles:'Alle Artikel',popular:'Beliebt',subscribe:'Abonnieren',soon:'Demnächst'},
-          es:{explore:'Explorar ',all:'Todo ',recent:'Reciente',more:'Más de ',allArticles:'Todos los artículos',popular:'Popular',subscribe:'Suscribir',soon:'Próximamente'},
-          it:{explore:'Esplora ',all:'Tutto ',recent:'Recente',more:'Altro da ',allArticles:'Tutti gli articoli',popular:'Popolare',subscribe:'Iscriviti',soon:'Prossimamente'},
-          pt:{explore:'Explorar ',all:'Tudo ',recent:'Recente',more:'Mais de ',allArticles:'Todos os artigos',popular:'Popular',subscribe:'Assinar',soon:'Em breve'},
-          nl:{explore:'Ontdek ',all:'Alles ',recent:'Recent',more:'Meer van ',allArticles:'Alle artikelen',popular:'Populair',subscribe:'Abonneren',soon:'Binnenkort'},
-          ru:{explore:' ',all:'Всё ',recent:'Недавнее',more:'Ещё ',allArticles:'Все статьи',popular:'Популярное',subscribe:'Подписка',soon:'Скоро'},
-          th:{explore:'สำรวจ ',all:'ทั้งหมด ',recent:'ล่าสุด',more:'เพิ่มเติม ',allArticles:'บทความทั้งหมด',popular:'ยอดนิยม',subscribe:'ติดตาม',soon:'เร็วๆ นี้'}
+          zh:{explore:'探索 ',all:'全部 ',recent:'最近更新',more:'更多',moreTopics:'更多主题',allArticles:'全部文章',region:'切换国家或地区',soon:'即将上线'},
+          'zh-tw':{explore:'探索 ',all:'所有 ',recent:'最近更新',more:'更多',moreTopics:'更多主題',allArticles:'所有文章',region:'切換國家或地區',soon:'即將上線'},
+          'zh-yue':{explore:'探索 ',all:'全部 ',recent:'最新更新',more:'更多',moreTopics:'更多主題',allArticles:'全部文章',region:'切換國家或地區',soon:'快將推出'},
+          en:{explore:'Explore ',all:'All ',recent:'Recent',more:'More in ',moreTopics:'More topics',allArticles:'All stories',region:'Country or region',soon:'Coming soon'},
+          ja:{explore:' ',all:'すべての ',recent:'最近',more:'もっと見る ',moreTopics:'その他のテーマ',allArticles:'すべての記事',region:'国または地域',soon:'近日公開'},
+          ko:{explore:' ',all:'모든 ',recent:'최근',more:'더 보기 ',moreTopics:'더 많은 주제',allArticles:'모든 글',region:'국가 또는 지역',soon:'곧 공개'},
+          fr:{explore:'Explorer ',all:'Tout ',recent:'Récent',more:'Plus de ',moreTopics:'Autres thèmes',allArticles:'Tous les articles',region:'Pays ou région',soon:'Prochainement'},
+          de:{explore:'Entdecken ',all:'Alle ',recent:'Neueste',more:'Mehr von ',moreTopics:'Weitere Themen',allArticles:'Alle Artikel',region:'Land oder Region',soon:'Demnächst'},
+          es:{explore:'Explorar ',all:'Todo ',recent:'Reciente',more:'Más de ',moreTopics:'Más temas',allArticles:'Todos los artículos',region:'País o región',soon:'Próximamente'},
+          it:{explore:'Esplora ',all:'Tutto ',recent:'Recente',more:'Altro da ',moreTopics:'Altri temi',allArticles:'Tutti gli articoli',region:'Paese o regione',soon:'Prossimamente'},
+          pt:{explore:'Explorar ',all:'Tudo ',recent:'Recente',more:'Mais de ',moreTopics:'Mais temas',allArticles:'Todos os artigos',region:'País ou região',soon:'Em breve'},
+          nl:{explore:'Ontdek ',all:'Alles ',recent:'Recent',more:'Meer van ',moreTopics:'Meer onderwerpen',allArticles:'Alle artikelen',region:'Land of regio',soon:'Binnenkort'},
+          ru:{explore:' ',all:'Всё ',recent:'Недавнее',more:'Ещё ',moreTopics:'Другие темы',allArticles:'Все статьи',region:'Страна или регион',soon:'Скоро'},
+          th:{explore:'สำรวจ ',all:'ทั้งหมด ',recent:'ล่าสุด',more:'เพิ่มเติม ',moreTopics:'หัวข้อเพิ่มเติม',allArticles:'บทความทั้งหมด',region:'ประเทศหรือภูมิภาค',soon:'เร็วๆ นี้'}
         };
         function t(key) {
-          // Detect language from URL path first (most reliable)
           var regionToLang = window.__BYNAW_REGION_MAP__ || {};
           var m=location.pathname.match(/^\/(\w[\w-]*)/);
           var lang=regionToLang[m?m[1]:'']||localStorage.getItem('lang')||'zh';
-          // Normalize zh-tw / zh-yue (split('-')[0] would break them)
           var map=ddText[lang]||ddText.zh;
           return map[key]||key;
+        }
+        function setMoreBtnState(cat) {
+          document.querySelectorAll('.nav-more-btn').forEach(function (btn) {
+            btn.classList.toggle('is-open', Boolean(cat && btn.getAttribute('data-cat') === cat));
+          });
         }
         function show(cat) {
           var dd_data = getData();
@@ -358,26 +461,34 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
           var d = dd_data[cat];
           var subs = d.subcategories || [];
           var h = '';
-          h += '<div class="mega-col bold"><p class="mega-label">' + t('explore') + d.label + '</p>';
-          h += '<a href="' + d.all + '">' + t('all') + d.label + '</a>';
-          subs.forEach(function (s) { h += '<a href="' + s.url + '">' + s.name + '</a>'; });
-          h += '</div>';
-          h += '<div class="mega-col"><p class="mega-label">' + t('recent') + '</p>';
-          if (d.posts && d.posts.length) {
-            d.posts.slice(0, 4).forEach(function (p) { h += '<a href="' + p.url + '">' + p.title + '</a>'; });
+          if (d.isMore) {
+            h += '<div class="mega-col bold"><p class="mega-label">' + t('moreTopics') + '</p>';
+            subs.forEach(function (s) { h += '<a href="' + s.url + '">' + s.name + '</a>'; });
+            h += '</div>';
+            h += '<div class="mega-col"><p class="mega-label">' + t('recent') + '</p>';
+            if (d.posts && d.posts.length) {
+              d.posts.slice(0, 4).forEach(function (p) { h += '<a href="' + p.url + '">' + p.title + '</a>'; });
+            } else {
+              h += '<a href="' + d.all + '">' + t('soon') + '</a>';
+            }
+            h += '</div>';
           } else {
-            h += '<a href="' + d.all + '">' + t('soon') + '</a>';
+            h += '<div class="mega-col bold"><p class="mega-label">' + t('explore') + d.label + '</p>';
+            h += '<a href="' + d.all + '">' + t('all') + d.label + '</a>';
+            subs.forEach(function (s) { h += '<a href="' + s.url + '">' + s.name + '</a>'; });
+            h += '</div>';
+            h += '<div class="mega-col"><p class="mega-label">' + t('recent') + '</p>';
+            if (d.posts && d.posts.length) {
+              d.posts.slice(0, 4).forEach(function (p) { h += '<a href="' + p.url + '">' + p.title + '</a>'; });
+            } else {
+              h += '<a href="' + d.all + '">' + t('soon') + '</a>';
+            }
+            h += '</div>';
           }
-          h += '</div>';
-          h += '<div class="mega-col"><p class="mega-label">' + t('more') + d.label + '</p>';
-          h += '<a href="' + d.all + '">' + t('allArticles') + '</a>';
-          h += '<a href="' + d.all + '">' + t('popular') + '</a>';
-          h += '<a href="' + d.all + '">' + t('subscribe') + '</a>';
-          h += '</div>';
 
           var ddEl=dd(), m=mega(), b=backdrop(), n=navBar();
+          if (!ddEl || !m) return;
           if (open && m.innerHTML !== h) {
-            // Fast switch in progress → just snap to new content
             if (animating) {
               if (animTimer) { clearTimeout(animTimer); animTimer = null; }
               animating = false;
@@ -391,9 +502,9 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
                 m.innerHTML = h;
                 requestAnimationFrame(function () {
                   m.style.opacity = '1';
-                  var newH = m.scrollHeight + 88;
+                  var newH = m.scrollHeight + 76;
                   ddEl.style.height = newH + 'px';
-                  animTimer = setTimeout(function () { animating = false; animTimer = null; }, 650);
+                  animTimer = setTimeout(function () { animating = false; animTimer = null; }, 520);
                 });
               }, 60);
             }
@@ -403,6 +514,7 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
           ddEl.classList.add("open");
           if(b) b.classList.add("active");
           if(n) n.classList.add("solid");
+          setMoreBtnState(cat);
           open = true;
         }
 
@@ -411,6 +523,7 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
           if(ddEl) ddEl.classList.remove("open");
           if(b) b.classList.remove("active");
           if(n) n.classList.remove("solid");
+          setMoreBtnState(null);
           open = false;
           animating = false;
           if (animTimer) { clearTimeout(animTimer); animTimer = null; }
@@ -422,15 +535,13 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
 
         function scheduleHide() {
           cancelHide();
-          timer = setTimeout(function () { hide(); currentCat = null; }, 300);
+          timer = setTimeout(function () { hide(); currentCat = null; }, 260);
         }
 
-        // Helper: is the target inside the nav bar or dropdown?
         function isInNavOrDD(target) {
           return target && target.closest && (target.closest(".nav-link") || target.closest("#navDropdown") || target.closest(".nav"));
         }
 
-        // Hover on nav-link → show dropdown
         document.addEventListener("mouseover", function (e) {
           var link = e.target.closest && e.target.closest(".nav-link");
           if (!link) return;
@@ -439,12 +550,33 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
           if (cat && cat !== currentCat) { currentCat = cat; show(cat); }
         });
 
-        // Hover into dropdown → keep it open
+        document.addEventListener("click", function (e) {
+          var moreBtn = e.target.closest && e.target.closest(".nav-more-btn");
+          if (moreBtn) {
+            e.preventDefault();
+            cancelHide();
+            var cat = moreBtn.getAttribute("data-cat");
+            if (open && currentCat === cat) { hide(); currentCat = null; }
+            else if (cat) { currentCat = cat; show(cat); }
+            return;
+          }
+          if (open && e.target.closest && e.target.closest("#navBackdrop")) {
+            hide(); currentCat = null;
+          }
+        });
+
+        document.addEventListener("keydown", function (e) {
+          if (e.key === "Escape" && open) { hide(); currentCat = null; }
+        });
+
+        document.addEventListener("astro:after-swap", function () {
+          hide(); currentCat = null;
+        });
+
         document.addEventListener("mouseover", function (e) {
           if (e.target.closest && e.target.closest("#navDropdown")) cancelHide();
         });
 
-        // Leave nav-link OR leave dropdown → schedule hide (unless moving within nav/dropdown)
         document.addEventListener("mouseout", function (e) {
           if (e.target.closest && e.target.closest(".nav-link")) {
             if (isInNavOrDD(e.relatedTarget)) return;
@@ -458,25 +590,44 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
         });
       })();
 
-      // Search
+      // Search — localized & ViewTransitions-aware
       (function () {
         var fuse, searchPosts = [], idx = -1, timer;
-        var overlay = document.getElementById("searchOverlay"),
-            input = document.getElementById("searchInput"),
-            results = document.getElementById("searchResults");
+        var searchText = {
+          zh: { placeholder: "搜索文章…", empty: "输入关键词搜索", cancel: "取消", noResults: "没有找到" },
+          "zh-tw": { placeholder: "搜尋文章…", empty: "輸入關鍵字搜尋", cancel: "取消", noResults: "找不到相關文章：" },
+          "zh-yue": { placeholder: "搜尋文章…", empty: "輸入關鍵字搜尋", cancel: "取消", noResults: "搵唔到相關文章：" },
+          fr: { placeholder: "Rechercher…", empty: "Saisissez un mot-clé", cancel: "Annuler", noResults: "Aucun résultat pour" },
+          en: { placeholder: "Search stories…", empty: "Start typing to search", cancel: "Cancel", noResults: "No results for" }
+        };
+
+        function getSearchLocale() {
+          var regionToLang = window.__BYNAW_REGION_MAP__ || {};
+          var m = location.pathname.match(/^\/([\w-]+)/);
+          var lang = (m && regionToLang[m[1]]) || localStorage.getItem("lang") || "en";
+          return searchText[lang] || searchText.en;
+        }
+
+        function getEls() {
+          return {
+            overlay: document.getElementById("searchOverlay"),
+            input: document.getElementById("searchInput"),
+            results: document.getElementById("searchResults"),
+            cancel: document.getElementById("searchCancel")
+          };
+        }
 
         function build() {
           searchPosts = [];
-          // Index from data attribute (all posts) if available, fallback to DOM
-          var el = document.getElementById('__searchData');
+          var el = document.getElementById("__searchData");
           if (el && el.dataset.posts) {
-            try { searchPosts = JSON.parse(el.dataset.posts); } catch(e) {}
+            try { searchPosts = JSON.parse(el.dataset.posts); } catch (e) {}
           }
           if (!searchPosts.length) {
-            document.querySelectorAll(".hero-card, .card").forEach(function (c) {
-              var t = c.querySelector(".hero-title, .card-title"),
-                  d = c.querySelector(".hero-sub, .card-desc"),
-                  g = c.querySelector(".hero-tag, .card-tag"),
+            document.querySelectorAll(".hero-card, .card, .jn-story, .jn-hero, .jn-feature-small").forEach(function (c) {
+              var t = c.querySelector(".hero-title, .card-title, h2, h3"),
+                  d = c.querySelector(".hero-sub, .card-desc, .jn-story-desc, .jn-small-sub"),
+                  g = c.querySelector(".hero-tag, .card-tag, .jn-story-meta"),
                   u = (c.closest("a") || c).getAttribute("href") || "#";
               if (t) searchPosts.push({
                 title: t.textContent.replace(/\s+/g, " ").trim(),
@@ -486,20 +637,31 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
               });
             });
           }
-          if (searchPosts.length && typeof Fuse !== "undefined")
+          if (searchPosts.length && typeof Fuse !== "undefined") {
             fuse = new Fuse(searchPosts, {
               keys: [{ name: "title", weight: 0.5 }, { name: "excerpt", weight: 0.3 }, { name: "category", weight: 0.2 }],
               threshold: 0.4, distance: 100, includeMatches: true, minMatchCharLength: 1,
             });
+          }
+          bindSearchDom();
         }
 
         function search(q) {
-          if (!results) return;
+          var els = getEls();
+          if (!els.results) return;
           q = q.trim();
-          var lang = localStorage.getItem("lang") || "zh";
-          if (!q || !fuse) { results.innerHTML = '<div class="search-empty">' + (lang === "zh" ? "输入关键词搜索" : "Start typing") + '</div>'; idx = -1; return; }
+          var loc = getSearchLocale();
+          if (!q || !fuse) {
+            els.results.innerHTML = '<div class="search-empty">' + loc.empty + '</div>';
+            idx = -1;
+            return;
+          }
           var f = fuse.search(q);
-          if (!f.length) { results.innerHTML = '<div class="search-empty">' + (lang === "zh" ? "没有找到 &ldquo;" : "No results for &ldquo;") + esc(q) + '&rdquo;</div>'; idx = -1; return; }
+          if (!f.length) {
+            els.results.innerHTML = '<div class="search-empty">' + loc.noResults + ' &ldquo;' + esc(q) + '&rdquo;</div>';
+            idx = -1;
+            return;
+          }
           var h = "", lim = Math.min(f.length, 10);
           for (var i = 0; i < lim; i++) {
             var it = f[i].item;
@@ -508,13 +670,15 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
             if (it.category) h += '<span class="search-result-tag">' + esc(it.category) + '</span>';
             h += '</a>';
           }
-          results.innerHTML = h;
+          els.results.innerHTML = h;
         }
 
         function esc(s) { var d = document.createElement("div"); d.appendChild(document.createTextNode(s)); return d.innerHTML; }
 
         function nav(e) {
-          var items = results.querySelectorAll(".search-result");
+          var els = getEls();
+          if (!els.results) return;
+          var items = els.results.querySelectorAll(".search-result");
           if (!items.length) return;
           if (e.key === "ArrowDown") { e.preventDefault(); idx = Math.min(idx + 1, items.length - 1); }
           else if (e.key === "ArrowUp") { e.preventDefault(); idx = Math.max(idx - 1, 0); }
@@ -523,32 +687,54 @@ const { title, description, htmlLang = "zh-CN" } = Astro.props;
           items.forEach(function (it, i) { it.classList.toggle("active", i === idx); if (i === idx) it.scrollIntoView({ block: "nearest" }); });
         }
 
+        function bindSearchDom() {
+          var els = getEls();
+          if (!els.overlay || !els.input || els.overlay.dataset.bound) return;
+          els.overlay.dataset.bound = "1";
+          var loc = getSearchLocale();
+          els.input.placeholder = loc.placeholder;
+          if (els.cancel) els.cancel.textContent = loc.cancel;
+          els.input.addEventListener("input", function () { clearTimeout(timer); idx = -1; timer = setTimeout(function () { search(els.input.value); }, 160); });
+          els.input.addEventListener("keydown", function (e) { if (["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) nav(e); });
+          els.overlay.addEventListener("click", function (e) { if (e.target === els.overlay) window.closeSearch(); });
+        }
+
         window.openSearch = function () {
-          if (!overlay) return;
-          overlay.classList.add("active"); input.value = "";
-          var lang = localStorage.getItem("lang") || "zh";
-          input.placeholder = lang === "zh" ? "搜索文章…" : "Search…";
-          results.innerHTML = '<div class="search-empty">' + (lang === "zh" ? "输入关键词搜索" : "Start typing") + '</div>';
-          idx = -1; setTimeout(function () { input.focus(); }, 150);
+          var els = getEls();
+          if (!els.overlay || !els.input || !els.results) return;
+          if (!fuse) build();
+          var loc = getSearchLocale();
+          els.overlay.classList.add("active");
+          els.input.value = "";
+          els.input.placeholder = loc.placeholder;
+          if (els.cancel) els.cancel.textContent = loc.cancel;
+          els.results.innerHTML = '<div class="search-empty">' + loc.empty + '</div>';
+          idx = -1;
+          setTimeout(function () { els.input.focus(); }, 100);
           document.body.style.overflow = "hidden";
         };
         window.closeSearch = function () {
-          if (!overlay) return;
-          overlay.classList.remove("active"); document.body.style.overflow = ""; idx = -1;
+          var els = getEls();
+          if (!els.overlay) return;
+          els.overlay.classList.remove("active");
+          document.body.style.overflow = "";
+          idx = -1;
         };
 
         document.addEventListener("keydown", function (e) {
-          if (!overlay) return;
+          var els = getEls();
+          if (!els.overlay) return;
           var isInp = document.activeElement && /INPUT|TEXTAREA/.test(document.activeElement.tagName);
           if (((e.ctrlKey || e.metaKey) && e.key === "k") || (e.key === "/" && !isInp)) { e.preventDefault(); window.openSearch(); }
-          if (e.key === "Escape" && overlay.classList.contains("active")) window.closeSearch();
+          if (e.key === "Escape" && els.overlay.classList.contains("active")) window.closeSearch();
         });
 
-        input.addEventListener("input", function () { clearTimeout(timer); idx = -1; timer = setTimeout(function () { search(input.value); }, 200); });
-        input.addEventListener("keydown", function (e) { if (["ArrowDown", "ArrowUp", "Enter"].includes(e.key)) nav(e); });
-        overlay.addEventListener("click", function (e) { if (e.target === overlay) window.closeSearch(); });
-
-        window.addEventListener("load", function () { setTimeout(build, 300); });
+        window.addEventListener("load", function () { setTimeout(build, 200); });
+        document.addEventListener("astro:after-swap", function () {
+          fuse = null;
+          document.body.style.overflow = "";
+          setTimeout(build, 120);
+        });
       })();
     </script>
   </body>

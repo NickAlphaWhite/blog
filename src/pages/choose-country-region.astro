@@ -1,58 +1,1218 @@
 ---
+import { getCollection } from "astro:content";
 import Layout from "../components/Layout.astro";
 import Nav from "../components/Nav.astro";
-import { regionGroups } from "../lib/utils";
-const groups=regionGroups;
-const englishRegionNames: Record<string,string> = {
-  us:"United States", "ca-en":"Canada (English)", "ca-fr":"Canada (French)",
-  cn:"Mainland China", hk:"Hong Kong", tw:"Taiwan",
-  "sg-en":"Singapore (English)", "sg-zh":"Singapore (Simplified Chinese)",
-  au:"Australia", uk:"United Kingdom", fr:"France"
+import Footer from "../components/Footer.astro";
+import { regionGroups, regionMap } from "../lib/utils";
+import worldMap from "../config/world-dots.json";
+
+const allPosts = await getCollection("posts", ({ data }) => !data.draft);
+const postCountByRegion: Record<string, number> = {};
+for (const code of Object.keys(regionMap)) {
+  const langCode = regionMap[code];
+  postCountByRegion[code] = allPosts.filter(
+    (p) => p.id.startsWith(code + "/") && p.data.lang === langCode
+  ).length;
+}
+
+const nativeLangNames: Record<string, string> = {
+  zh: "简体中文",
+  "zh-tw": "繁體中文",
+  "zh-yue": "繁體中文 · 粵語",
+  en: "English",
+  fr: "Français",
 };
-const flag=(code:string)=>"https://flagcdn.com/w80/"+(code==="uk"?"gb":code.split("-")[0])+".png";
+
+function formatCountNative(count: number, lang: string, short = false): string {
+  if (lang === "zh") return count > 0 ? `${count} 篇文章` : short ? "即将推出" : "即将推出";
+  if (lang === "zh-tw" || lang === "zh-yue") return count > 0 ? `${count} 篇文章` : short ? "即將推出" : "即將推出";
+  if (lang === "fr") return count > 0 ? `${count} articles` : short ? "Bientôt" : "Bientôt disponible";
+  return count > 0 ? `${count} stories` : short ? "Soon" : "Coming soon";
+}
+
+function formatCurrentBadge(lang: string): string {
+  if (lang === "zh") return "当前";
+  if (lang === "zh-tw" || lang === "zh-yue") return "目前";
+  if (lang === "fr") return "Actuel";
+  return "Current";
+}
+
+const itemByCode = Object.fromEntries(
+  regionGroups.flatMap((g) => g.items.map((it) => [it.code, it]))
+);
+
+const flag = (code: string) =>
+  "https://flagcdn.com/w80/" + (code === "uk" ? "gb" : code.split("-")[0]) + ".png";
+
+// Exact projection helper matching world-dots.json (W=1000, H=460, lat -56..78)
+const projX = (lon: number) => +(((lon + 180) / 360) * 1000).toFixed(1);
+const projY = (lat: number) => +(((78 - lat) / (78 - -56)) * 460).toFixed(1);
+
+interface MapPin {
+  id: string;
+  label: string;
+  group: string;
+  flagCode: string;
+  lat: number;
+  lon: number;
+  labelPos?: "right" | "left" | "top" | "bottom";
+  editions: { code: string; title: string; langName: string; lang: string; count: number }[];
+}
+
+const rawPins: Omit<MapPin, "editions">[] = [
+  { id: "ca", label: "Canada", group: "North America", flagCode: "ca", lat: 54.5, lon: -101.0, labelPos: "right" },
+  { id: "us", label: "United States", group: "North America", flagCode: "us", lat: 38.5, lon: -96.5, labelPos: "bottom" },
+  { id: "uk", label: "United Kingdom", group: "Europe", flagCode: "uk", lat: 53.5, lon: -2.2, labelPos: "left" },
+  { id: "fr", label: "France", group: "Europe", flagCode: "fr", lat: 46.2, lon: 2.6, labelPos: "right" },
+  { id: "cn", label: "中国大陆", group: "Asia Pacific", flagCode: "cn", lat: 36.2, lon: 104.2, labelPos: "left" },
+  { id: "hk", label: "香港", group: "Asia Pacific", flagCode: "hk", lat: 22.6, lon: 114.6, labelPos: "left" },
+  { id: "mo", label: "澳門", group: "Asia Pacific", flagCode: "mo", lat: 21.5, lon: 113.0, labelPos: "bottom" },
+  { id: "tw", label: "台灣", group: "Asia Pacific", flagCode: "tw", lat: 24.0, lon: 121.4, labelPos: "right" },
+  { id: "sg", label: "Singapore · 新加坡", group: "Asia Pacific", flagCode: "sg", lat: 1.35, lon: 103.8, labelPos: "left" },
+  { id: "au", label: "Australia", group: "Asia Pacific", flagCode: "au", lat: -33.8, lon: 151.2, labelPos: "left" },
+];
+
+const pinCodeMap: Record<string, string[]> = {
+  ca: ["ca-en", "ca-fr"],
+  us: ["us"],
+  uk: ["uk"],
+  fr: ["fr"],
+  cn: ["cn"],
+  hk: ["hk"],
+  mo: ["mo"],
+  tw: ["tw"],
+  sg: ["sg-zh", "sg-en"],
+  au: ["au"],
+};
+
+const pins: (MapPin & { x: number; y: number; active: boolean; totalCount: number })[] = rawPins.map((p) => {
+  const codes = pinCodeMap[p.id] || [p.id];
+  const editions = codes.map((code) => {
+    const lang = regionMap[code] || "en";
+    const item = itemByCode[code];
+    return {
+      code,
+      title: item?.name || code,
+      langName: nativeLangNames[lang] || lang,
+      lang,
+      count: postCountByRegion[code] || 0,
+    };
+  });
+  const totalCount = editions.reduce((acc, e) => acc + e.count, 0);
+  return {
+    ...p,
+    x: projX(p.lon),
+    y: projY(p.lat),
+    editions,
+    active: totalCount > 0,
+    totalCount,
+  };
+});
+
+const codeToPinId: Record<string, string> = {};
+Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
+  codes.forEach((c) => (codeToPinId[c] = pinId));
+});
 ---
-<Layout title="Choose your country or region — NAW Journal" description="Choose the country or region and language for NAW Journal">
-  <Nav lang="cn" categories={[]} catLabel={(key:string)=>key} ddObj={{}} showDropdowns={false} showSearch={false}/>
-  <main class="choose-wrap">
-    <div class="choose-heading">
-      <p class="choose-eyebrow">NAW JOURNAL</p>
-      <h1>Choose your country or region.</h1>
-      <p>Choose a region to view its language and available stories.</p>
-    </div>
-    <div class="choose-groups">
-      {groups.map(group=>(
-        <section class="choose-group">
+
+<Layout
+  title="Choose your country or region — NAW Journal"
+  description="Choose the country or region and language for NAW Journal"
+  htmlLang="en-US"
+>
+  <Nav lang="cn" categories={[]} catLabel={(key: string) => key} ddObj={{}} showDropdowns={false} showSearch={false} />
+
+  <main class="cr-main">
+    <header class="cr-header">
+      <h1 class="cr-title">
+        Choose your country or region.
+        <span>Explore editions around the world.</span>
+      </h1>
+      <div class="cr-region-tabs" id="regionTabs" role="tablist" aria-label="Filter by region">
+        <button type="button" class="cr-tab is-on" data-group="all" role="tab" aria-selected="true">All Regions</button>
+        {regionGroups.map((g) => (
+          <button type="button" class="cr-tab" data-group={g.label} role="tab" aria-selected="false">{g.label}</button>
+        ))}
+      </div>
+    </header>
+
+    <!-- Interactive Apple Cartographic Dot-Matrix Map Stage -->
+    <section class="cr-map-card" aria-label="Interactive world map of editions">
+      <div class="cr-map-topbar">
+        <div class="cr-legend">
+          <span class="cr-legend-item"><i class="cr-dot is-live"></i> Published edition</span>
+          <span class="cr-legend-item"><i class="cr-dot"></i> Upcoming edition</span>
+        </div>
+        <button type="button" class="cr-reset-btn" id="mapResetBtn" hidden>Reset view</button>
+      </div>
+
+      <div class="cr-map-viewport" id="mapViewport">
+        <div class="cr-map-camera" id="mapCamera">
+          <svg
+            class="cr-map-svg"
+            viewBox={worldMap.viewBox}
+            fill="none"
+            xmlns="http://www.w3.org/2000/svg"
+            aria-hidden="true"
+          >
+            <!-- Subtle cartographic latitude lines -->
+            <line x1="0" y1={projY(23.4)} x2="1000" y2={projY(23.4)} class="cr-grid-line" stroke-dasharray="3 6" />
+            <line x1="0" y1={projY(0)} x2="1000" y2={projY(0)} class="cr-grid-line is-equator" />
+            <line x1="0" y1={projY(-23.4)} x2="1000" y2={projY(-23.4)} class="cr-grid-line" stroke-dasharray="3 6" />
+
+            <!-- Natural Earth 110m dot-matrix continents -->
+            <path d={worldMap.dotsPath} class="cr-land-dots" />
+          </svg>
+
+          <!-- HTML overlay pins for crisp Retina typography, flags & interactive popovers -->
+          <div class="cr-pins-layer">
+            {pins.map((pin) => {
+              const primary = pin.editions[0];
+              const isMulti = pin.editions.length > 1;
+              return (
+                <div
+                  class={`cr-pin${pin.active ? " is-live" : ""}`}
+                  data-pin-id={pin.id}
+                  data-group={pin.group}
+                  data-codes={pin.editions.map((e) => e.code).join(",")}
+                  style={`left:${(pin.x / 1000) * 100}%;top:${(pin.y / 460) * 100}%`}
+                >
+                  {isMulti ? (
+                    <button
+                      type="button"
+                      class="cr-pin-trigger"
+                      aria-label={`${pin.label}: choose language`}
+                      data-toggle-popover={pin.id}
+                    >
+                      {pin.active && <span class="cr-pin-pulse"></span>}
+                      <span class="cr-pin-core"></span>
+                      <span class={`cr-pin-tag pos-${pin.labelPos || "right"}`}>{pin.label}</span>
+                    </button>
+                  ) : (
+                    <a
+                      href={`/${primary.code}/`}
+                      class="cr-pin-trigger"
+                      onclick={`localStorage.setItem("region",${JSON.stringify(primary.code)});localStorage.setItem("lang",${JSON.stringify(primary.lang)})`}
+                    >
+                      {pin.active && <span class="cr-pin-pulse"></span>}
+                      <span class="cr-pin-core"></span>
+                      <span class={`cr-pin-tag pos-${pin.labelPos || "right"}`}>{pin.label}</span>
+                    </a>
+                  )}
+
+                  <!-- Frosted Apple Callout Popover -->
+                  <div class={`cr-popover${pin.y < 140 || pin.id === "sg" ? " is-below" : ""}${pin.x > 820 ? " is-align-right" : ""}`} role="tooltip">
+                    <div class="cr-popover-head">
+                      <img src={flag(pin.flagCode)} alt="" width="20" height="14" loading="lazy" />
+                      <span>{pin.label}</span>
+                    </div>
+                    <div class="cr-popover-links">
+                      {pin.editions.map((ed) => (
+                        <a
+                          href={`/${ed.code}/`}
+                          class="cr-popover-link"
+                          onclick={`localStorage.setItem("region",${JSON.stringify(ed.code)});localStorage.setItem("lang",${JSON.stringify(ed.lang)})`}
+                        >
+                          <span>{ed.langName}</span>
+                          <span class={`cr-popover-meta${ed.count > 0 ? " is-live" : ""}`}>
+                            {formatCountNative(ed.count, ed.lang, true)} ↗
+                          </span>
+                        </a>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+
+        <!-- Subtle non-blocking scroll-zoom hint toast -->
+        <div class="cr-wheel-hint" id="wheelHint" aria-hidden="true">
+          Hold <kbd>Ctrl</kbd> + scroll to zoom, or click map to interact
+        </div>
+
+        <!-- Apple Maps-style +/- Zoom Pill -->
+        <div class="cr-zoom-dock" aria-label="Map zoom controls">
+          <button type="button" class="cr-zoom-btn" id="zoomInBtn" aria-label="Zoom in" title="Zoom in">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+          <span class="cr-zoom-sep" aria-hidden="true"></span>
+          <button type="button" class="cr-zoom-btn" id="zoomOutBtn" aria-label="Zoom out" title="Zoom out" disabled>
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><line x1="5" y1="12" x2="19" y2="12"/></svg>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Synchronized Country / Region Cards -->
+    <div class="cr-groups" id="regionGroups">
+      {regionGroups.map((group) => (
+        <section class="cr-group" data-group-section={group.label}>
           <h2>{group.label}</h2>
-          <div class="choose-grid">
-            {group.items.map(item=>(
-              <a class="choose-item" href={'/'+item.code+'/'} onclick={'localStorage.setItem("region",'+JSON.stringify(item.code)+');localStorage.setItem("lang",'+JSON.stringify(item.lang)+')'}>
-                <img src={flag(item.code)} alt="" width="28" height="19" loading="lazy"/>
-                <span>{englishRegionNames[item.code] || item.name}</span>
-                <span class="choose-chevron" aria-hidden="true">↗</span>
-              </a>
-            ))}
+          <div class="cr-grid">
+            {group.items.map((item) => {
+              const count = postCountByRegion[item.code] || 0;
+              const pinId = codeToPinId[item.code] || item.code;
+              return (
+                <a
+                  class={`cr-card${count > 0 ? " has-posts" : ""}`}
+                  data-code={item.code}
+                  data-pin-target={pinId}
+                  href={`/${item.code}/`}
+                  onclick={`localStorage.setItem("region",${JSON.stringify(item.code)});localStorage.setItem("lang",${JSON.stringify(item.lang)})`}
+                >
+                  <img src={flag(item.code)} alt="" width="30" height="20" loading="lazy" />
+                  <div class="cr-card-body">
+                    <span class="cr-card-name">
+                      {item.name}
+                      <em class="cr-current-badge" hidden>{formatCurrentBadge(item.lang)}</em>
+                    </span>
+                    <span class="cr-card-sub">
+                      {nativeLangNames[item.lang] || item.lang}
+                      {" · "}
+                      <strong class={count > 0 ? "is-live" : ""}>
+                        {formatCountNative(count, item.lang)}
+                      </strong>
+                    </span>
+                  </div>
+                  <span class="cr-card-arr" aria-hidden="true">
+                    <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><polyline points="9 18 15 12 9 6"/></svg>
+                  </span>
+                </a>
+              );
+            })}
           </div>
         </section>
       ))}
     </div>
-    <p class="choose-footer">Some editions have no published stories yet. You can switch regions at any time.</p>
+
+    <p class="cr-footnote">
+      Editions marked “Coming soon” are currently in preparation. You can switch your preferred region at any time.
+    </p>
   </main>
+
+  <Footer />
 </Layout>
+
+<script>
+  function initRegionMap() {
+    const root = document.getElementById("mapViewport");
+    if (!root || root.dataset.bound) return;
+    root.dataset.bound = "1";
+
+    const camera = document.getElementById("mapCamera");
+    const resetBtn = document.getElementById("mapResetBtn") as HTMLButtonElement | null;
+    const tabs = Array.from(document.querySelectorAll<HTMLButtonElement>("#regionTabs .cr-tab"));
+    const pins = Array.from(document.querySelectorAll<HTMLElement>(".cr-pin"));
+    const cards = Array.from(document.querySelectorAll<HTMLElement>(".cr-card"));
+    const sections = Array.from(document.querySelectorAll<HTMLElement>("[data-group-section]"));
+
+    // Highlight user's stored region
+    const storedRegion = localStorage.getItem("region") || "";
+    if (storedRegion) {
+      cards.forEach((c) => {
+        if (c.dataset.code === storedRegion) {
+          c.classList.add("is-current");
+          const badge = c.querySelector<HTMLElement>(".cr-current-badge");
+          if (badge) badge.hidden = false;
+        }
+      });
+      pins.forEach((p) => {
+        const codes = (p.dataset.codes || "").split(",");
+        if (codes.includes(storedRegion)) p.classList.add("is-current");
+      });
+    }
+
+    // Unified camera state: cursor-centered wheel zoom + drag pan + continent presets
+    const zoomInBtn = document.getElementById("zoomInBtn") as HTMLButtonElement | null;
+    const zoomOutBtn = document.getElementById("zoomOutBtn") as HTMLButtonElement | null;
+    const MIN_SCALE = 1;
+    const MAX_SCALE = 4.5;
+    let scale = 1;
+    let tx = 0;
+    let ty = 0;
+    let activeGroup = "all";
+
+    const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+    function applyCamera(mode: "preset" | "wheel" | "drag") {
+      if (!camera) return;
+      const w = root!.clientWidth || 980;
+      const h = root!.clientHeight || 446;
+      scale = clamp(scale, MIN_SCALE, MAX_SCALE);
+      tx = clamp(tx, w * (1 - scale), 0);
+      ty = clamp(ty, h * (1 - scale), 0);
+
+      camera.classList.toggle("is-preset-anim", mode === "preset");
+      camera.classList.toggle("is-wheel-anim", mode === "wheel");
+      camera.style.transform = `translate3d(${tx.toFixed(2)}px, ${ty.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
+      camera.style.setProperty("--pin-inv-scale", (1 / scale).toFixed(4));
+
+      root!.classList.toggle("is-zoomed", scale > 1.02);
+      if (resetBtn) resetBtn.hidden = scale <= 1.02 && activeGroup === "all";
+      if (zoomInBtn) zoomInBtn.disabled = scale >= MAX_SCALE - 0.02;
+      if (zoomOutBtn) zoomOutBtn.disabled = scale <= MIN_SCALE + 0.02;
+    }
+
+    function zoomAround(nextScale: number, anchorX: number, anchorY: number, mode: "preset" | "wheel") {
+      const clamped = clamp(nextScale, MIN_SCALE, MAX_SCALE);
+      const wx = (anchorX - tx) / scale;
+      const wy = (anchorY - ty) / scale;
+      scale = clamped;
+      tx = anchorX - wx * scale;
+      ty = anchorY - wy * scale;
+      applyCamera(mode);
+    }
+
+    const continentFocus: Record<string, { fx: number; fy: number; s: number }> = {
+      all: { fx: 0.5, fy: 0.5, s: 1 },
+      "North America": { fx: 0.24, fy: 0.28, s: 1.9 },
+      Europe: { fx: 0.5, fy: 0.22, s: 2.35 },
+      "Asia Pacific": { fx: 0.81, fy: 0.49, s: 1.72 },
+    };
+
+    function setGroup(group: string) {
+      activeGroup = group;
+      tabs.forEach((t) => {
+        const on = t.dataset.group === group;
+        t.classList.toggle("is-on", on);
+        t.setAttribute("aria-selected", String(on));
+      });
+      const w = root!.clientWidth || 980;
+      const h = root!.clientHeight || 446;
+      const preset = continentFocus[group] || continentFocus.all;
+      scale = preset.s;
+      tx = w * 0.5 - preset.fx * w * scale;
+      ty = h * 0.5 - preset.fy * h * scale;
+      applyCamera("preset");
+
+      pins.forEach((p) => {
+        p.classList.toggle("is-dimmed", group !== "all" && p.dataset.group !== group);
+        p.classList.remove("is-open");
+      });
+      sections.forEach((sec) => {
+        sec.hidden = group !== "all" && sec.dataset.groupSection !== group;
+      });
+    }
+
+    tabs.forEach((t) => t.addEventListener("click", () => setGroup(t.dataset.group || "all")));
+    resetBtn?.addEventListener("click", () => setGroup("all"));
+
+    // Smart scroll-hijack prevention (Apple / Google Maps embed pattern):
+    // - Normal wheel scrolls the page freely unless map was clicked to focus OR Ctrl/Cmd (pinch) is held.
+    // - Moving the cursor outside the map automatically releases wheel capture so page scroll never gets stuck.
+    const wheelHint = document.getElementById("wheelHint");
+    let mapWheelArmed = false;
+    let hintTimer: ReturnType<typeof setTimeout> | null = null;
+
+    function showWheelHint() {
+      if (!wheelHint) return;
+      wheelHint.classList.add("is-visible");
+      if (hintTimer) clearTimeout(hintTimer);
+      hintTimer = setTimeout(() => wheelHint.classList.remove("is-visible"), 1300);
+    }
+
+    root.addEventListener("mousedown", (e) => {
+      if (!(e.target as HTMLElement)?.closest?.("a")) {
+        mapWheelArmed = true;
+        wheelHint?.classList.remove("is-visible");
+      }
+    });
+
+    root.addEventListener("mouseleave", () => {
+      mapWheelArmed = false;
+      wheelHint?.classList.remove("is-visible");
+    });
+
+    // Double-click anywhere on map to zoom in smoothly
+    root.addEventListener("dblclick", (e) => {
+      if ((e.target as HTMLElement)?.closest?.("a, button, .cr-popover")) return;
+      const rect = root.getBoundingClientRect();
+      mapWheelArmed = true;
+      zoomAround(scale >= 2.8 ? 1 : scale * 1.75, e.clientX - rect.left, e.clientY - rect.top, "preset");
+    });
+
+    root.addEventListener(
+      "wheel",
+      (e) => {
+        const isPinchOrMod = e.ctrlKey || e.metaKey;
+        if (!isPinchOrMod && !mapWheelArmed) {
+          // Let the page scroll normally without fighting! Show a gentle hint pill.
+          showWheelHint();
+          return;
+        }
+        // Even when armed, if already at 1x min zoom and scrolling out, release to page scroll
+        if (!isPinchOrMod && scale <= MIN_SCALE + 0.01 && e.deltaY > 0) {
+          mapWheelArmed = false;
+          return;
+        }
+        e.preventDefault();
+        const rect = root.getBoundingClientRect();
+        const mx = e.clientX - rect.left;
+        const my = e.clientY - rect.top;
+        const speed = isPinchOrMod ? 0.006 : 0.0018;
+        const factor = Math.exp(-e.deltaY * speed);
+        if (activeGroup !== "all" && scale * factor <= 1.08) {
+          pins.forEach((p) => p.classList.remove("is-dimmed"));
+        }
+        zoomAround(scale * factor, mx, my, "wheel");
+      },
+      { passive: false }
+    );
+
+    // +/- buttons zoom around viewport center
+    zoomInBtn?.addEventListener("click", () => {
+      zoomAround(scale * 1.45, root.clientWidth * 0.5, root.clientHeight * 0.5, "preset");
+    });
+    zoomOutBtn?.addEventListener("click", () => {
+      zoomAround(scale / 1.45, root.clientWidth * 0.5, root.clientHeight * 0.5, "preset");
+    });
+
+    // Click-and-drag panning when zoomed in
+    let dragging = false;
+    let dragMoved = false;
+    let startX = 0, startY = 0, startTx = 0, startTy = 0;
+
+    root.addEventListener("pointerdown", (e) => {
+      if (scale <= 1.02 || e.button !== 0) return;
+      if ((e.target as HTMLElement)?.closest?.(".cr-zoom-dock, .cr-popover")) return;
+      dragging = true;
+      dragMoved = false;
+      startX = e.clientX;
+      startY = e.clientY;
+      startTx = tx;
+      startTy = ty;
+      root.classList.add("is-dragging");
+    });
+
+    window.addEventListener("pointermove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - startX;
+      const dy = e.clientY - startY;
+      if (Math.abs(dx) > 4 || Math.abs(dy) > 4) dragMoved = true;
+      tx = startTx + dx;
+      ty = startTy + dy;
+      applyCamera("drag");
+    });
+
+    window.addEventListener("pointerup", () => {
+      if (!dragging) return;
+      dragging = false;
+      root.classList.remove("is-dragging");
+    });
+
+    // Prevent accidental pin navigation right after dragging the map
+    root.addEventListener(
+      "click",
+      (e) => {
+        if (dragMoved) {
+          e.preventDefault();
+          e.stopPropagation();
+          dragMoved = false;
+        }
+      },
+      true
+    );
+
+    window.addEventListener("resize", () => applyCamera("drag"), { passive: true });
+
+    // Bidirectional hover sync: Card <-> Map Pin
+    cards.forEach((card) => {
+      const targetId = card.dataset.pinTarget;
+      const pin = pins.find((p) => p.dataset.pinId === targetId);
+      card.addEventListener("mouseenter", () => pin?.classList.add("is-hovered"));
+      card.addEventListener("mouseleave", () => pin?.classList.remove("is-hovered"));
+    });
+
+    pins.forEach((pin) => {
+      const codes = (pin.dataset.codes || "").split(",");
+      const matchingCards = cards.filter((c) => codes.includes(c.dataset.code || ""));
+      pin.addEventListener("mouseenter", () => matchingCards.forEach((c) => c.classList.add("is-hovered")));
+      pin.addEventListener("mouseleave", () => matchingCards.forEach((c) => c.classList.remove("is-hovered")));
+    });
+
+    // Multi-edition pin click toggle (Singapore)
+    document.querySelectorAll<HTMLButtonElement>("[data-toggle-popover]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const pin = btn.closest(".cr-pin");
+        const wasOpen = pin?.classList.contains("is-open");
+        pins.forEach((p) => p.classList.remove("is-open"));
+        if (pin && !wasOpen) pin.classList.add("is-open");
+      });
+    });
+
+    document.addEventListener("click", (e) => {
+      if (!(e.target as HTMLElement)?.closest?.(".cr-pin")) {
+        pins.forEach((p) => p.classList.remove("is-open"));
+      }
+    });
+  }
+
+  initRegionMap();
+  document.addEventListener("astro:after-swap", initRegionMap);
+</script>
+
 <style>
-.choose-wrap{max-width:1050px;margin:0 auto;padding:85px 36px 105px}
-.choose-eyebrow{font-size:.75rem;font-weight:700;color:var(--txt3);letter-spacing:.17em;margin:0 0 20px}
-.choose-heading{margin-bottom:65px}
-.choose-heading h1{font-size:clamp(2.4rem,5vw,4.25rem);font-weight:730;letter-spacing:-.058em;line-height:1.1;max-width:770px;margin:0 0 16px}
-.choose-heading>p:last-child{color:var(--txt2);font-size:1rem;margin:0}
-.choose-groups{display:flex;flex-direction:column;gap:43px}
-.choose-group h2{font-size:.78rem;font-weight:650;color:var(--txt3);text-transform:uppercase;letter-spacing:.1em;margin:0 0 14px}
-.choose-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
-.choose-item{background:var(--card);border-radius:13px;box-shadow:0 0 0 1px var(--hairline);display:flex;align-items:center;gap:13px;padding:18px 17px;min-height:60px;font-size:.95rem;font-weight:500;transition:background .2s,transform .2s}
-.choose-item:hover{background:var(--bg3);transform:translateY(-2px)}
-.choose-item img{width:27px;height:18px;object-fit:cover;border-radius:3px;flex-shrink:0}
-.choose-item span:nth-child(2){flex:1}
-.choose-chevron{color:var(--txt3)}
-.choose-footer{font-size:.83rem;color:var(--txt3);margin:55px 0 0}
-@media(max-width:780px){.choose-wrap{padding:56px 22px 75px}.choose-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.choose-heading{margin-bottom:40px}}
-@media(max-width:520px){.choose-grid{grid-template-columns:1fr}.choose-wrap{padding:45px 20px 65px}.choose-groups{gap:30px}}
+  .cr-main {
+    max-width: 1024px;
+    margin: 0 auto;
+    padding: 56px 22px 96px;
+  }
+
+  .cr-header {
+    margin-bottom: 28px;
+  }
+
+  .cr-title {
+    font-family: var(--font-display);
+    font-size: clamp(30px, 4.2vw, 44px);
+    font-weight: 600;
+    letter-spacing: -0.024em;
+    line-height: 1.12;
+    margin: 0 0 24px;
+    color: var(--txt);
+  }
+
+  .cr-title span {
+    display: block;
+    color: var(--txt2);
+    font-weight: 500;
+    font-size: clamp(20px, 2.6vw, 28px);
+    letter-spacing: -0.018em;
+    margin-top: 6px;
+  }
+
+  /* Apple Store Pill Tabs */
+  .cr-region-tabs {
+    display: flex;
+    gap: 10px;
+    flex-wrap: wrap;
+  }
+
+  .cr-tab {
+    font: inherit;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: var(--txt);
+    background: var(--card);
+    border: none;
+    border-radius: 980px;
+    padding: 8px 18px;
+    cursor: pointer;
+    box-shadow: var(--store-shadow);
+    transition: background 0.22s var(--ease), color 0.22s var(--ease), transform 0.22s var(--ease);
+  }
+
+  .cr-tab:hover {
+    transform: scale(1.02);
+  }
+
+  .cr-tab.is-on {
+    background: var(--txt);
+    color: var(--bg);
+    box-shadow: none;
+  }
+
+  /* Cartographic Map Stage */
+  .cr-map-card {
+    position: relative;
+    background: var(--card);
+    border-radius: 26px;
+    box-shadow: var(--store-shadow);
+    overflow: hidden;
+    margin-bottom: 48px;
+    background-image: radial-gradient(ellipse at 65% 42%, rgba(0, 113, 227, 0.055), transparent 62%);
+  }
+
+  :global([data-theme="dark"]) .cr-map-card {
+    background-image: radial-gradient(ellipse at 65% 42%, rgba(41, 151, 255, 0.09), transparent 62%);
+  }
+
+  .cr-map-topbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 18px 24px 0;
+    position: relative;
+    z-index: 6;
+  }
+
+  .cr-legend {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--txt2);
+  }
+
+  .cr-legend-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+  }
+
+  .cr-dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: transparent;
+    border: 1.8px solid var(--txt3);
+    display: inline-block;
+  }
+
+  .cr-dot.is-live {
+    background: var(--accent);
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px rgba(0, 113, 227, 0.18);
+  }
+
+  .cr-reset-btn {
+    font: inherit;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--accent);
+    background: rgba(0, 113, 227, 0.1);
+    border: none;
+    border-radius: 980px;
+    padding: 5px 13px;
+    cursor: pointer;
+    transition: background 0.2s var(--ease);
+  }
+
+  .cr-reset-btn:hover {
+    background: rgba(0, 113, 227, 0.18);
+  }
+
+  :global([data-theme="dark"]) .cr-reset-btn {
+    color: #5eb0ff;
+    background: rgba(94, 176, 255, 0.16);
+  }
+
+  :global([data-theme="dark"]) .cr-reset-btn:hover {
+    background: rgba(94, 176, 255, 0.25);
+  }
+
+  .cr-map-viewport {
+    position: relative;
+    width: 100%;
+    aspect-ratio: 1000 / 455;
+    overflow: hidden;
+    padding: 6px 0 12px;
+    user-select: none;
+  }
+
+  .cr-map-viewport.is-zoomed {
+    cursor: grab;
+  }
+
+  .cr-map-viewport.is-dragging {
+    cursor: grabbing;
+  }
+
+  .cr-map-camera {
+    --pin-inv-scale: 1;
+    position: relative;
+    width: 100%;
+    height: 100%;
+    transform-origin: 0 0;
+    will-change: transform;
+  }
+
+  .cr-map-camera.is-preset-anim {
+    transition: transform 0.68s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .cr-map-camera.is-wheel-anim {
+    transition: transform 0.08s ease-out;
+  }
+
+  /* Subtle non-blocking wheel hint pill */
+  .cr-wheel-hint {
+    position: absolute;
+    left: 50%;
+    bottom: 18px;
+    transform: translateX(-50%) translateY(6px);
+    z-index: 14;
+    background: rgba(28, 28, 30, 0.82);
+    color: #f5f5f7;
+    backdrop-filter: saturate(180%) blur(16px);
+    -webkit-backdrop-filter: saturate(180%) blur(16px);
+    font-size: 12px;
+    font-weight: 500;
+    padding: 7px 14px;
+    border-radius: 999px;
+    pointer-events: none;
+    opacity: 0;
+    white-space: nowrap;
+    transition: opacity 0.22s var(--ease), transform 0.22s var(--ease);
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.18);
+  }
+
+  .cr-wheel-hint.is-visible {
+    opacity: 1;
+    transform: translateX(-50%) translateY(0);
+  }
+
+  .cr-wheel-hint kbd {
+    font-family: inherit;
+    font-size: 11px;
+    font-weight: 600;
+    padding: 1px 6px;
+    margin: 0 2px;
+    border-radius: 5px;
+    background: rgba(255, 255, 255, 0.18);
+  }
+
+  /* Apple Maps Frosted +/- Zoom Dock */
+  .cr-zoom-dock {
+    position: absolute;
+    right: 18px;
+    bottom: 18px;
+    z-index: 12;
+    display: inline-flex;
+    flex-direction: column;
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(16px);
+    -webkit-backdrop-filter: saturate(180%) blur(16px);
+    border: 1px solid var(--hairline-strong, var(--hairline));
+    border-radius: 12px;
+    overflow: hidden;
+    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.08);
+  }
+
+  .cr-zoom-btn {
+    width: 34px;
+    height: 34px;
+    border: none;
+    background: transparent;
+    color: var(--txt);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: background 0.16s var(--ease), opacity 0.16s var(--ease);
+  }
+
+  .cr-zoom-btn:hover:not(:disabled) {
+    background: var(--bg3);
+  }
+
+  .cr-zoom-btn:disabled {
+    opacity: 0.32;
+    cursor: default;
+  }
+
+  .cr-zoom-sep {
+    height: 1px;
+    width: 100%;
+    background: var(--hairline);
+  }
+
+  .cr-map-svg {
+    width: 100%;
+    height: 100%;
+    display: block;
+  }
+
+  .cr-grid-line {
+    stroke: var(--hairline);
+    stroke-width: 0.7;
+  }
+
+  .cr-grid-line.is-equator {
+    stroke-width: 0.9;
+  }
+
+  .cr-land-dots {
+    stroke: var(--txt);
+    stroke-opacity: 0.22;
+    stroke-width: 3.3;
+    stroke-linecap: round;
+  }
+
+  :global([data-theme="dark"]) .cr-land-dots {
+    stroke-opacity: 0.26;
+  }
+
+  /* Interactive Pins */
+  .cr-pins-layer {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+  }
+
+  .cr-pin {
+    position: absolute;
+    transform: translate(-50%, -50%) scale(var(--pin-inv-scale, 1));
+    pointer-events: auto;
+    z-index: 2;
+    transition: opacity 0.3s var(--ease), transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+  }
+
+  .cr-pin.is-dimmed {
+    opacity: 0;
+    pointer-events: none;
+  }
+
+  .cr-pin:hover,
+  .cr-pin.is-hovered,
+  .cr-pin.is-open {
+    z-index: 20;
+  }
+
+  .cr-pin-trigger {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 24px;
+    border: none;
+    background: transparent;
+    padding: 0;
+    cursor: pointer;
+    color: var(--txt);
+  }
+
+  .cr-pin-core {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: var(--card);
+    border: 2px solid var(--txt2);
+    box-shadow: 0 2px 6px rgba(0, 0, 0, 0.18);
+    transition: transform 0.24s var(--ease-store), background 0.2s var(--ease), border-color 0.2s var(--ease);
+  }
+
+  .cr-pin.is-live .cr-pin-core {
+    width: 10px;
+    height: 10px;
+    background: var(--accent);
+    border-color: #ffffff;
+    box-shadow: 0 2px 10px rgba(0, 113, 227, 0.48);
+  }
+
+  :global([data-theme="dark"]) .cr-pin.is-live .cr-pin-core {
+    border-color: #1c1c1e;
+  }
+
+  .cr-pin:hover .cr-pin-core,
+  .cr-pin.is-hovered .cr-pin-core,
+  .cr-pin.is-open .cr-pin-core {
+    transform: scale(1.42);
+    background: var(--accent);
+    border-color: #ffffff;
+  }
+
+  .cr-pin-pulse {
+    position: absolute;
+    width: 24px;
+    height: 24px;
+    border-radius: 50%;
+    background: rgba(0, 113, 227, 0.28);
+    animation: cr-pulse 2.6s cubic-bezier(0.2, 0, 0.4, 1) infinite;
+    pointer-events: none;
+  }
+
+  @keyframes cr-pulse {
+    0% { transform: scale(0.55); opacity: 0.9; }
+    80%, 100% { transform: scale(1.65); opacity: 0; }
+  }
+
+  .cr-pin-tag {
+    position: absolute;
+    white-space: nowrap;
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--txt);
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(12px);
+    -webkit-backdrop-filter: saturate(180%) blur(12px);
+    padding: 2px 8px;
+    border-radius: 999px;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--hairline);
+    pointer-events: none;
+    transition: background 0.2s var(--ease), color 0.2s var(--ease), transform 0.2s var(--ease);
+  }
+
+  .cr-pin-tag.pos-right { left: calc(100% + 3px); top: 50%; transform: translateY(-50%); }
+  .cr-pin-tag.pos-left { right: calc(100% + 3px); top: 50%; transform: translateY(-50%); }
+  .cr-pin-tag.pos-bottom { top: calc(100% + 3px); left: 50%; transform: translateX(-50%); }
+  .cr-pin-tag.pos-top { bottom: calc(100% + 3px); left: 50%; transform: translateX(-50%); }
+
+  .cr-pin:not(.is-live) .cr-pin-tag {
+    color: var(--txt2);
+    font-weight: 500;
+  }
+
+  .cr-pin:hover .cr-pin-tag,
+  .cr-pin.is-hovered .cr-pin-tag {
+    background: var(--txt);
+    color: var(--bg);
+  }
+
+  /* Frosted Callout Popover on Pin Hover / Open */
+  .cr-popover {
+    position: absolute;
+    bottom: calc(100% + 10px);
+    left: 50%;
+    transform: translateX(-50%) translateY(6px) scale(0.96);
+    min-width: 196px;
+    background: var(--glass);
+    backdrop-filter: saturate(180%) blur(20px);
+    -webkit-backdrop-filter: saturate(180%) blur(20px);
+    border: 1px solid var(--hairline-strong, var(--hairline));
+    border-radius: 16px;
+    padding: 11px 12px;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, 0.18);
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity 0.2s var(--ease), transform 0.22s var(--ease);
+  }
+
+  .cr-popover.is-below {
+    bottom: auto;
+    top: calc(100% + 10px);
+  }
+
+  .cr-popover.is-align-right {
+    left: auto;
+    right: -12px;
+    transform: translateY(6px) scale(0.96);
+  }
+
+  .cr-pin:hover .cr-popover.is-align-right,
+  .cr-pin.is-open .cr-popover.is-align-right {
+    transform: translateY(0) scale(1);
+  }
+
+  .cr-pin:hover .cr-popover,
+  .cr-pin.is-open .cr-popover {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateX(-50%) translateY(0) scale(1);
+  }
+
+  .cr-popover-head {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: var(--txt);
+    padding-bottom: 8px;
+    margin-bottom: 6px;
+    border-bottom: 1px solid var(--hairline);
+    white-space: nowrap;
+  }
+
+  .cr-popover-head img {
+    border-radius: 2px;
+    object-fit: cover;
+    flex-shrink: 0;
+  }
+
+  .cr-popover-links {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .cr-popover-link {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 5px 7px;
+    border-radius: 8px;
+    font-size: 12px;
+    font-weight: 500;
+    color: var(--txt);
+    white-space: nowrap;
+    transition: background 0.15s var(--ease);
+  }
+
+  .cr-popover-link:hover {
+    background: var(--bg3);
+  }
+
+  .cr-popover-meta {
+    font-size: 11px;
+    color: var(--txt2);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .cr-popover-meta.is-live {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  /* Synchronized Region Card Grid */
+  .cr-groups {
+    display: flex;
+    flex-direction: column;
+    gap: 40px;
+  }
+
+  .cr-group[hidden] {
+    display: none;
+  }
+
+  .cr-group h2 {
+    font-family: var(--font-display);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: -0.015em;
+    color: var(--txt);
+    margin: 0 0 16px;
+  }
+
+  .cr-grid {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+
+  .cr-card {
+    background: var(--card);
+    border-radius: 18px;
+    box-shadow: var(--store-shadow);
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 18px;
+    transition: transform 0.28s var(--ease-store), box-shadow 0.28s var(--ease-store);
+  }
+
+  .cr-card:hover,
+  .cr-card.is-hovered {
+    transform: scale(1.02);
+    box-shadow: var(--store-shadow-hover);
+  }
+
+  .cr-card.is-current {
+    box-shadow: 0 0 0 1.5px var(--accent), var(--store-shadow);
+  }
+
+  .cr-card img {
+    width: 30px;
+    height: 20px;
+    object-fit: cover;
+    border-radius: 4px;
+    flex-shrink: 0;
+    box-shadow: 0 0 0 1px var(--hairline);
+  }
+
+  .cr-card-body {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+  }
+
+  .cr-card-name {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: var(--txt);
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    letter-spacing: -0.01em;
+  }
+
+  .cr-current-badge {
+    font-style: normal;
+    font-size: 10px;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--accent);
+    background: rgba(0, 113, 227, 0.12);
+    padding: 2px 7px;
+    border-radius: 999px;
+  }
+
+  .cr-card-sub {
+    font-size: 12px;
+    color: var(--txt2);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  .cr-card-sub strong {
+    font-weight: 500;
+    color: var(--txt3);
+  }
+
+  .cr-card-sub strong.is-live {
+    color: var(--accent);
+    font-weight: 600;
+  }
+
+  .cr-card-arr {
+    color: var(--txt3);
+    display: inline-flex;
+    transition: transform 0.22s var(--ease), color 0.2s var(--ease);
+  }
+
+  .cr-card:hover .cr-card-arr,
+  .cr-card.is-hovered .cr-card-arr {
+    transform: translateX(3px);
+    color: var(--accent);
+  }
+
+  .cr-footnote {
+    font-size: 12.5px;
+    color: var(--txt2);
+    margin: 44px 0 0;
+  }
+
+  @media (max-width: 820px) {
+    .cr-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .cr-pin-tag {
+      display: none;
+    }
+    .cr-pin.is-live .cr-pin-tag {
+      display: block;
+      font-size: 10px;
+      padding: 1px 6px;
+    }
+  }
+
+  @media (max-width: 560px) {
+    .cr-main {
+      padding: 36px 16px 72px;
+    }
+    .cr-map-topbar {
+      padding: 14px 16px 0;
+    }
+    .cr-map-card {
+      border-radius: 20px;
+      margin-bottom: 32px;
+    }
+    .cr-grid {
+      grid-template-columns: 1fr;
+    }
+    .cr-pin-tag {
+      display: none !important;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .cr-map-camera,
+    .cr-pin,
+    .cr-card,
+    .cr-pin-pulse {
+      transition: none;
+      animation: none;
+    }
+  }
 </style>

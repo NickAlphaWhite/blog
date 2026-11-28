@@ -16,6 +16,84 @@ export const allRegions = Object.keys(regionMap);
 export { postSlug };
 export const allLangs = [...new Set(Object.values(regionMap))];
 
+// BCP-47 html[lang] mapping for native typography & hyphenation
+export function htmlLangFor(region: string, langCode: string): string {
+  if (region === "cn" || region === "sg-zh") return "zh-CN";
+  if (region === "tw") return "zh-TW";
+  if (region === "hk") return "zh-HK";
+  if (region === "mo") return "zh-MO";
+  if (langCode === "zh") return "zh-CN";
+  if (langCode === "zh-tw") return "zh-TW";
+  if (langCode === "zh-yue") return "zh-HK";
+  if (langCode === "fr") return region === "ca-fr" ? "fr-CA" : "fr-FR";
+  if (langCode === "en") {
+    if (region === "uk") return "en-GB";
+    if (region === "au") return "en-AU";
+    if (region === "ca-en") return "en-CA";
+    if (region === "sg-en") return "en-SG";
+    return "en-US";
+  }
+  return langCode || "en";
+}
+
+// Strip markdown syntax to create clean plain-text excerpts
+export function stripMarkdown(md?: string): string {
+  if (!md) return "";
+  return md
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`[^`]*`/g, " ")
+    .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
+    .replace(/\[([^\]]+)\]\([^)]*\)/g, "$1")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^>\s?/gm, "")
+    .replace(/^[-*_]{3,}\s*$/gm, " ")
+    .replace(/[*_~]+/g, "")
+    .replace(/<[^>]+>/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function postExcerpt(subtitle?: string, body?: string, maxLen = 96): string {
+  if (subtitle && subtitle.trim()) return subtitle.trim();
+  const plain = stripMarkdown(body);
+  if (!plain) return "";
+  return plain.length > maxLen ? plain.slice(0, maxLen).trimEnd() + "…" : plain;
+}
+
+export function estimateReadingMinutes(body?: string): number {
+  const plain = stripMarkdown(body);
+  if (!plain) return 1;
+  const cjkCount = (plain.match(/[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]/g) || []).length;
+  const latinWords = plain
+    .replace(/[\u4e00-\u9fff\u3400-\u4dbf\u3040-\u30ff\uac00-\ud7af]/g, " ")
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean).length;
+  const mins = Math.round(cjkCount / 320 + latinWords / 220);
+  return Math.max(1, mins);
+}
+
+export function formatAppleDate(date: Date, langCode: string, region?: string): string {
+  const y = date.getUTCFullYear();
+  const m = date.getUTCMonth() + 1;
+  const d = date.getUTCDate();
+  if (langCode === "zh" || langCode === "zh-tw" || langCode === "zh-yue") {
+    return `${y} 年 ${m} 月 ${d} 日`;
+  }
+  if (langCode === "fr") {
+    return new Intl.DateTimeFormat(region === "ca-fr" ? "fr-CA" : "fr-FR", {
+      year: "numeric", month: "long", day: "numeric", timeZone: "UTC",
+    }).format(date);
+  }
+  // UK, Australia & Singapore use Day Month Year ("22 July 2026"); US & Canada use Month Day, Year ("July 22, 2026")
+  const locale =
+    region === "uk" ? "en-GB" :
+    region === "au" ? "en-AU" :
+    region === "sg-en" ? "en-SG" :
+    region === "ca-en" ? "en-CA" : "en-US";
+  return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).format(date);
+}
+
 // Language labels (for chooser pages)
 export const langLabels: Record<string, string> = {
   zh: "简体中文", "zh-tw": "繁體中文", "zh-yue": "粵語",
@@ -112,8 +190,8 @@ export function buildSearchPosts(
 ) {
   return posts.map((p) => ({
     title: p.data.title,
-    excerpt: p.data.titleZh || p.body?.slice(0, 160) || "",
+    excerpt: postExcerpt(p.data.subtitle, p.body, 140),
     category: catLabel(p.data.category, langCode, catsConfig),
-    url: `/${lang}/${postSlug(p.id, p.data)}`,
+    url: `/${lang}/${postSlug(p.id, p.data)}/`,
   }));
 }
