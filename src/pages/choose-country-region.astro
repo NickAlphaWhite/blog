@@ -528,8 +528,28 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
     pins.forEach((pin) => {
       const codes = (pin.dataset.codes || "").split(",");
       const matchingCards = cards.filter((c) => codes.includes(c.dataset.code || ""));
-      pin.addEventListener("mouseenter", () => matchingCards.forEach((c) => c.classList.add("is-hovered")));
-      pin.addEventListener("mouseleave", () => matchingCards.forEach((c) => c.classList.remove("is-hovered")));
+      let closeTimer: ReturnType<typeof setTimeout> | null = null;
+
+      pin.addEventListener("mouseenter", () => {
+        if (closeTimer) {
+          clearTimeout(closeTimer);
+          closeTimer = null;
+        }
+        // Immediately close other hover-open popovers so they don't overlap
+        pins.forEach((other) => {
+          if (other !== pin) other.classList.remove("is-hover-open");
+        });
+        pin.classList.add("is-hover-open");
+        matchingCards.forEach((c) => c.classList.add("is-hovered"));
+      });
+
+      pin.addEventListener("mouseleave", () => {
+        matchingCards.forEach((c) => c.classList.remove("is-hovered"));
+        closeTimer = setTimeout(() => {
+          pin.classList.remove("is-hover-open");
+          closeTimer = null;
+        }, 200);
+      });
     });
 
     // Multi-edition pin click toggle (Singapore)
@@ -859,6 +879,7 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
 
   .cr-pin:hover,
   .cr-pin.is-hovered,
+  .cr-pin.is-hover-open,
   .cr-pin.is-open {
     z-index: 20;
   }
@@ -901,6 +922,7 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
 
   .cr-pin:hover .cr-pin-core,
   .cr-pin.is-hovered .cr-pin-core,
+  .cr-pin.is-hover-open .cr-pin-core,
   .cr-pin.is-open .cr-pin-core {
     transform: scale(1.42);
     background: var(--accent);
@@ -935,7 +957,7 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
     padding: 2px 8px;
     border-radius: 999px;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08), 0 0 0 1px var(--hairline);
-    pointer-events: none;
+    cursor: pointer;
     transition: background 0.2s var(--ease), color 0.2s var(--ease), transform 0.2s var(--ease);
   }
 
@@ -950,7 +972,9 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
   }
 
   .cr-pin:hover .cr-pin-tag,
-  .cr-pin.is-hovered .cr-pin-tag {
+  .cr-pin.is-hovered .cr-pin-tag,
+  .cr-pin.is-hover-open .cr-pin-tag,
+  .cr-pin.is-open .cr-pin-tag {
     background: var(--txt);
     color: var(--bg);
   }
@@ -974,9 +998,25 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
     transition: opacity 0.2s var(--ease), transform 0.22s var(--ease);
   }
 
+  /* Invisible hover bridge so cursor can travel smoothly from pin/tag into popover */
+  .cr-popover::before {
+    content: "";
+    position: absolute;
+    left: -14px;
+    right: -14px;
+    top: 100%;
+    height: 20px;
+  }
+
   .cr-popover.is-below {
     bottom: auto;
     top: calc(100% + 10px);
+  }
+
+  .cr-popover.is-below::before {
+    top: auto;
+    bottom: 100%;
+    height: 20px;
   }
 
   .cr-popover.is-align-right {
@@ -986,11 +1026,13 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
   }
 
   .cr-pin:hover .cr-popover.is-align-right,
+  .cr-pin.is-hover-open .cr-popover.is-align-right,
   .cr-pin.is-open .cr-popover.is-align-right {
     transform: translateY(0) scale(1);
   }
 
   .cr-pin:hover .cr-popover,
+  .cr-pin.is-hover-open .cr-popover,
   .cr-pin.is-open .cr-popover {
     opacity: 1;
     pointer-events: auto;
