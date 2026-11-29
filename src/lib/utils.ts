@@ -29,6 +29,7 @@ export function htmlLangFor(region: string, langCode: string): string {
   if (langCode === "en") {
     if (region === "uk") return "en-GB";
     if (region === "au") return "en-AU";
+    if (region === "nz") return "en-NZ";
     if (region === "ca-en") return "en-CA";
     if (region === "sg-en") return "en-SG";
     return "en-US";
@@ -85,10 +86,11 @@ export function formatAppleDate(date: Date, langCode: string, region?: string): 
       year: "numeric", month: "long", day: "numeric", timeZone: "UTC",
     }).format(date);
   }
-  // UK, Australia & Singapore use Day Month Year ("22 July 2026"); US & Canada use Month Day, Year ("July 22, 2026")
+  // UK, Australia, New Zealand & Singapore use Day Month Year ("22 July 2026"); US & Canada use Month Day, Year ("July 22, 2026")
   const locale =
     region === "uk" ? "en-GB" :
     region === "au" ? "en-AU" :
+    region === "nz" ? "en-NZ" :
     region === "sg-en" ? "en-SG" :
     region === "ca-en" ? "en-CA" : "en-US";
   return new Intl.DateTimeFormat(locale, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" }).format(date);

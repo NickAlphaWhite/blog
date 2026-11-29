@@ -69,7 +69,8 @@ const rawPins: Omit<MapPin, "editions">[] = [
   { id: "mo", label: "澳門", group: "Asia Pacific", flagCode: "mo", lat: 21.5, lon: 113.0, labelPos: "bottom" },
   { id: "tw", label: "台灣", group: "Asia Pacific", flagCode: "tw", lat: 24.0, lon: 121.4, labelPos: "right" },
   { id: "sg", label: "Singapore · 新加坡", group: "Asia Pacific", flagCode: "sg", lat: 1.35, lon: 103.8, labelPos: "left" },
-  { id: "au", label: "Australia", group: "Asia Pacific", flagCode: "au", lat: -33.8, lon: 151.2, labelPos: "left" },
+  { id: "au", label: "Australia", group: "Asia Pacific", flagCode: "au", lat: -27.5, lon: 136.5, labelPos: "left" },
+  { id: "nz", label: "New Zealand", group: "Asia Pacific", flagCode: "nz", lat: -41.2, lon: 173.8, labelPos: "left" },
 ];
 
 const pinCodeMap: Record<string, string[]> = {
@@ -83,6 +84,7 @@ const pinCodeMap: Record<string, string[]> = {
   tw: ["tw"],
   sg: ["sg-zh", "sg-en"],
   au: ["au"],
+  nz: ["nz"],
 };
 
 const pins: (MapPin & { x: number; y: number; active: boolean; totalCount: number })[] = rawPins.map((p) => {
@@ -151,6 +153,7 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
           <svg
             class="cr-map-svg"
             viewBox={worldMap.viewBox}
+            preserveAspectRatio="none"
             fill="none"
             xmlns="http://www.w3.org/2000/svg"
             aria-hidden="true"
@@ -369,7 +372,7 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
       all: { fx: 0.5, fy: 0.5, s: 1 },
       "North America": { fx: 0.24, fy: 0.28, s: 1.9 },
       Europe: { fx: 0.5, fy: 0.22, s: 2.35 },
-      "Asia Pacific": { fx: 0.81, fy: 0.49, s: 1.72 },
+      "Asia Pacific": { fx: 0.84, fy: 0.58, s: 1.46 },
     };
 
     function setGroup(group: string) {
@@ -718,9 +721,10 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
   .cr-map-viewport {
     position: relative;
     width: 100%;
-    aspect-ratio: 1000 / 455;
+    aspect-ratio: 1000 / 460;
     overflow: hidden;
-    padding: 6px 0 12px;
+    padding: 0;
+    margin: 6px 0 10px;
     user-select: none;
   }
 
@@ -786,10 +790,10 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
     background: rgba(255, 255, 255, 0.18);
   }
 
-  /* Apple Maps Frosted +/- Zoom Dock */
+  /* Apple Maps Frosted +/- Zoom Dock (bottom-left over empty South Pacific so NZ stays clear) */
   .cr-zoom-dock {
     position: absolute;
-    right: 18px;
+    left: 18px;
     bottom: 18px;
     z-index: 12;
     display: inline-flex;
@@ -1021,7 +1025,7 @@ Object.entries(pinCodeMap).forEach(([pinId, codes]) => {
 
   .cr-popover.is-align-right {
     left: auto;
-    right: -12px;
+    right: -6px;
     transform: translateY(6px) scale(0.96);
   }
 

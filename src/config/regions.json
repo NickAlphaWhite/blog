@@ -78,6 +78,11 @@
           "code": "au",
           "name": "Australia",
           "lang": "en"
+        },
+        {
+          "code": "nz",
+          "name": "New Zealand",
+          "lang": "en"
         }
       ]
     },

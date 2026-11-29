@@ -111,7 +111,9 @@ Replaced the dry corporate Newsroom press-release layout with the alive, tactile
   - Translated all 44 articles into refined Metropolitan France French (`lang: fr`), preserving all non-text YAML frontmatter and Markdown structure.
 - **Canadian French Edition (`src/content/posts/ca-fr/`, 44 articles, `fr-CA`)**:
   - Adapted all 44 articles from `fr/` with authentic OQLF / Québécois conventions (`87` targeted adaptations across `15` articles: `petit-déjeuner / déjeuner / dîner` → `déjeuner / dîner / souper`, `DAB` → `guichet automatique`, `agence` → `succursale`, `cashback` → `remise en argent`, `service client` → `service à la clientèle`, `e-mail / mail` → `courriel`, `week-end` → `fin de semaine`, `shopping` → `magasinage`, `supérette` → `dépanneur`, `street food` → `cuisine de rue`, `check-in` → `enregistrement`, `chaussons` → `pantoufles`, `lycéen` → `élève du secondaire`).
-- **All 12 Regional Editions Now Live (528 total localized articles)**: `cn`, `sg-zh`, `tw`, `hk`, `mo`, `us`, `uk`, `au`, `ca-en`, `sg-en`, `fr`, `ca-fr`.
+- **All 13 Regional Editions Now Live (572 total localized articles)**: `cn`, `sg-zh`, `tw`, `hk`, `mo`, `us`, `uk`, `au`, `nz`, `ca-en`, `sg-en`, `fr`, `ca-fr`.
+- **Map Projection & New Zealand (`/nz/`, `en-NZ`) Update (2026-11-29)**:
+  - Fixed horizontal pillarboxing offset between `.cr-map-viewport` (`padding: 6px 0 12px; aspect-ratio: 1000 / 455`) and SVG `viewBox="0 0 1000 460"` that pushed eastern pins like Australia into the ocean; matched viewport strictly to `1000 / 460` with `padding: 0` + `preserveAspectRatio="none"`, centered Australia (`-27.5, 136.5`), added New Zealand (`nz`, `-41.2, 173.8`) with 44 localized `en-NZ` articles, and tuned `Asia Pacific` zoom framing so both AU & NZ fit cleanly.
 
 ## 4. Verification Status
 
